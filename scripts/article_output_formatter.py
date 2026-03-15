@@ -16,32 +16,74 @@ except ImportError:
 
 
 def detect_title(lines: list[str]) -> str:
-    for line in lines:
+    """Detect title with improved robustness."""
+    # Try markdown heading first (# or ##)
+    for line in lines[:10]:
         s = line.strip()
         if not s:
             continue
-        if s.startswith("#"):
-            return re.sub(r"^#+\s*", "", s).strip()
+        if re.match(r"^#{1,2}\s+", s):
+            title = re.sub(r"^#+\s*", "", s).strip()
+            # Remove common prefixes
+            title = re.sub(r"^(标题|文章标题)[：:]\s*", "", title, flags=re.IGNORECASE)
+            if title:
+                return title
+
+    # Try "标题:" format
+    for line in lines[:10]:
+        s = line.strip()
+        m = re.match(r"^(标题|文章标题)[：:]\s*(.+)", s, flags=re.IGNORECASE)
+        if m:
+            return m.group(2).strip()
+
+    # Fallback: first non-empty line
     for line in lines:
         s = line.strip()
-        if s:
+        if s and not s.startswith("#"):
             return s[:80]
+
     return ""
 
 
 def detect_summary(text: str) -> str:
-    m = re.search(r"(?:摘要|summary)[：:]\s*(.+)", text, flags=re.IGNORECASE)
+    """Detect summary with improved robustness."""
+    # Try explicit "摘要:" format (multiline support)
+    m = re.search(r"(?:摘要|summary|简介|导语)[：:]\s*(.+?)(?:\n\n|\n#|$)", text, flags=re.IGNORECASE | re.DOTALL)
     if m:
-        return m.group(1).strip()
+        summary = m.group(1).strip()
+        # Clean up markdown and get first sentence
+        summary = re.sub(r"\*\*(.+?)\*\*", r"\1", summary)
+        summary = re.sub(r"\[(.+?)\]\(.+?\)", r"\1", summary)
+        summary = summary.split("\n")[0].strip()
+        if summary:
+            return summary[:120]
+
+    # Try first paragraph after title
     paragraphs = [p.strip() for p in re.split(r"\n\s*\n", text) if p.strip()]
-    for p in paragraphs:
-        if p.startswith("#"):
+    skip_patterns = [
+        r"^#+\s",  # Markdown heading
+        r"^(标题|文章标题|备选标题|关键词|tags?)[：:]",  # Meta fields
+        r"^---",  # Separator
+    ]
+
+    for p in paragraphs[:5]:
+        if any(re.match(pat, p, flags=re.IGNORECASE) for pat in skip_patterns):
             continue
-        if re.match(r"^(标题|文章标题|备选标题)[：:]", p, flags=re.IGNORECASE):
-            continue
+
         clean = re.sub(r"^#+\s*", "", p).strip()
-        if clean:
-            return clean[:60]
+        clean = re.sub(r"\*\*(.+?)\*\*", r"\1", clean)
+        clean = re.sub(r"\[(.+?)\]\(.+?\)", r"\1", clean)
+
+        # Prefer paragraphs with reasonable length
+        if 20 <= len(clean) <= 150:
+            return clean[:120]
+
+    # Last resort: any non-empty paragraph
+    for p in paragraphs[:5]:
+        clean = re.sub(r"^#+\s*", "", p).strip()
+        if clean and len(clean) >= 10:
+            return clean[:120]
+
     return ""
 
 
@@ -59,29 +101,72 @@ def detect_tags(text: str) -> list[str]:
 
 
 def extract_sections(lines: list[str]) -> list[dict]:
+    """Extract sections with better handling of irregular markdown."""
     sections: list[dict] = []
     current = {"heading": "", "content": []}
+
     for line in lines:
         s = line.rstrip()
-        if s.strip().startswith("##"):
+        stripped = s.strip()
+
+        # Match markdown heading (##, ###, etc.) or numbered heading (1. 2.)
+        is_heading = False
+        heading_text = ""
+
+        if re.match(r"^#{2,}\s+", stripped):
+            is_heading = True
+            heading_text = re.sub(r"^#+\s*", "", stripped)
+        elif re.match(r"^[一二三四五六七八九十0-9]+[、.．)]\s*\S", stripped):
+            # Chinese or numeric numbered list as heading
+            is_heading = True
+            heading_text = stripped
+
+        if is_heading:
             if current["heading"] or current["content"]:
-                sections.append(
-                    {
-                        "heading": current["heading"],
-                        "content": "\n".join(current["content"]).strip(),
-                    }
-                )
-            current = {"heading": re.sub(r"^##+\s*", "", s.strip()), "content": []}
+                sections.append({
+                    "heading": current["heading"],
+                    "content": "\n".join(current["content"]).strip(),
+                })
+            current = {"heading": heading_text, "content": []}
         else:
             current["content"].append(s)
+
     if current["heading"] or current["content"]:
-        sections.append(
-            {
-                "heading": current["heading"],
-                "content": "\n".join(current["content"]).strip(),
-            }
-        )
+        sections.append({
+            "heading": current["heading"],
+            "content": "\n".join(current["content"]).strip(),
+        })
+
     return [s for s in sections if s["heading"] or s["content"]]
+
+
+def check_article_completeness(content: str, title: str, summary: str, sections: list[dict]) -> dict[str, bool | str]:
+    """Check article structure completeness."""
+    issues = []
+    checks = {
+        "has_title": bool(title),
+        "has_summary": bool(summary),
+        "has_sections": len(sections) >= 2,
+        "min_length": len(content.strip()) >= 200,
+        "has_paragraphs": len(re.split(r"\n\s*\n", content)) >= 3,
+    }
+
+    if not checks["has_title"]:
+        issues.append("缺少标题")
+    if not checks["has_summary"]:
+        issues.append("缺少摘要或导语")
+    if not checks["has_sections"]:
+        issues.append("缺少章节结构（至少2个）")
+    if not checks["min_length"]:
+        issues.append("内容长度不足（少于200字符）")
+    if not checks["has_paragraphs"]:
+        issues.append("段落数量不足（少于3段）")
+
+    return {
+        **checks,
+        "is_complete": all(checks.values()),
+        "issues": ", ".join(issues) if issues else "结构完整",
+    }
 
 
 def to_wechat_plain(text: str) -> str:
@@ -137,6 +222,7 @@ def main() -> None:
     summary = detect_summary(content)
     tags = detect_tags(content)
     sections = extract_sections(lines)
+    completeness = check_article_completeness(content, title, summary, sections)
 
     base_name = args.input.stem
     args.output.mkdir(parents=True, exist_ok=True)
@@ -160,6 +246,7 @@ def main() -> None:
                 "ai_tone_score": args.ai_tone,
                 "humanity_score": args.humanity,
             },
+            "completeness": completeness,
             "sections": sections,
             "raw_markdown": content,
         }
@@ -176,6 +263,7 @@ def main() -> None:
 
     print("=== receipt ===")
     print(f"mode: {args.mode}")
+    print(f"completeness: {completeness['issues']}")
     print("saved_to:")
     for path in written_paths:
         print(f"- {path.resolve()}")

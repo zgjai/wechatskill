@@ -368,10 +368,10 @@ class ImageGenerator:
                 retryable=False,
             )
 
-    # ---- 同步生成（单张） ----
+    # ---- 同步生成（单张）——调用核心逻辑 ----
 
-    def generate_single_sync(self, task: ImageTask) -> ImageResult:
-        """同步生成单张图片（带重试）"""
+    def _generate_single_sync_core(self, task: ImageTask) -> ImageResult:
+        """同步生成核心逻辑（由 generate_single_sync 调用）"""
         url = self._build_url()
         headers = self._build_headers()
         body = self._build_request_body(task.prompt, task.aspect_ratio, task.image_size)
@@ -379,17 +379,11 @@ class ImageGenerator:
         last_error = ""
         for attempt in range(self.max_retries):
             try:
-                resp = requests.post(
-                    url,
-                    headers=headers,
-                    json=body,
-                    timeout=self.timeout,
-                )
+                resp = requests.post(url, headers=headers, json=body, timeout=self.timeout)
 
                 if resp.status_code == 200:
                     image_bytes = self._parse_response(resp.json())
                     if image_bytes:
-                        # 保存图片
                         output_path = Path(task.output_path)
                         output_path.parent.mkdir(parents=True, exist_ok=True)
                         with open(output_path, "wb") as f:
@@ -401,21 +395,16 @@ class ImageGenerator:
                             retries=attempt,
                         )
                     else:
-                        # 响应成功但无图片数据
-                        error = APIError(
-                            "响应中无图片数据，可能触发了安全过滤",
-                            retryable=False,
-                        )
                         return ImageResult(
                             task_id=task.task_id,
                             status="filtered",
-                            error=str(error),
+                            error="响应中无图片数据，可能触发了安全过滤",
                             retries=attempt,
                         )
                 else:
                     error = self._classify_error(resp.status_code, resp.text)
                     if not error.retryable:
-                        status = "filtered" if resp.status_code == 400 and "safety" in resp.text.lower() else "failed"
+                        status = "filtered" if "safety" in resp.text.lower() else "failed"
                         return ImageResult(
                             task_id=task.task_id,
                             status=status,
@@ -431,7 +420,6 @@ class ImageGenerator:
             except Exception as e:
                 last_error = f"未知错误: {str(e)}"
 
-            # 重试等待（指数退避）
             if attempt < self.max_retries - 1:
                 wait = self.retry_delay * (2 ** attempt)
                 print(f"  [重试] {task.task_id} 第 {attempt + 1} 次失败，{wait}秒后重试...")
@@ -443,6 +431,10 @@ class ImageGenerator:
             error=f"重试 {self.max_retries} 次后仍失败: {last_error}",
             retries=self.max_retries,
         )
+
+    def generate_single_sync(self, task: ImageTask) -> ImageResult:
+        """同步生成单张图片（封装核心逻辑）"""
+        return self._generate_single_sync_core(task)
 
     # ---- 异步生成（批量并发） ----
 
@@ -653,6 +645,119 @@ class OutputManager:
     def get_image_path(self, article_dir: Path, index: int) -> str:
         """获取图片保存路径，按顺序命名：图片_1.png, 图片_2.png, ..."""
         return str(article_dir / "images" / f"图片_{index}.png")
+
+
+# ============================================================
+# 文章内容分析：自动提取配图需求
+# ============================================================
+
+def extract_image_prompts_from_article(article_text: str) -> list[str]:
+    """
+    从文章内容自动提取配图需求
+
+    Args:
+        article_text: 文章正文（Markdown 格式）
+
+    Returns:
+        提示词列表（按段落顺序），每个提示词描述一个需要配图的位置
+
+    提取策略：
+    - 每 500-800 字建议插入 1 张图
+    - 优先在小标题后、重点段落、情绪高点插入
+    - 自动生成中文配图提示词（描述画面内容和情绪基调）
+    """
+    prompts = []
+
+    # 分段：按双换行符或小标题分段
+    paragraphs = []
+    current_para = []
+    char_count = 0
+
+    for line in article_text.splitlines():
+        line = line.strip()
+        if not line:
+            if current_para:
+                para_text = "\n".join(current_para)
+                paragraphs.append((para_text, char_count))
+                current_para = []
+            continue
+
+        # 小标题（##开头）
+        if line.startswith("##"):
+            if current_para:
+                para_text = "\n".join(current_para)
+                paragraphs.append((para_text, char_count))
+                current_para = []
+            current_para.append(line)
+            char_count += len(line)
+        else:
+            current_para.append(line)
+            char_count += len(line)
+
+    if current_para:
+        para_text = "\n".join(current_para)
+        paragraphs.append((para_text, char_count))
+
+    # 计算应插入几张图（每 500-800 字 1 张）
+    total_chars = sum(len(p[0].replace(" ", "").replace("\n", "")) for p in paragraphs)
+    target_image_count = max(1, min(10, total_chars // 650))  # 平均 650 字 1 张
+
+    if target_image_count == 0 or not paragraphs:
+        return []
+
+    # 选择插入位置：均匀分布 + 优先小标题后
+    interval = len(paragraphs) / target_image_count
+    insert_positions = []
+
+    for i in range(target_image_count):
+        pos = int(i * interval)
+        # 调整到最近的小标题后位置
+        best_pos = pos
+        for j in range(max(0, pos - 2), min(len(paragraphs), pos + 3)):
+            if paragraphs[j][0].startswith("##"):
+                best_pos = j
+                break
+        insert_positions.append(best_pos)
+
+    # 去重并排序
+    insert_positions = sorted(set(insert_positions))
+
+    # 为每个位置生成提示词
+    for pos in insert_positions:
+        if pos >= len(paragraphs):
+            continue
+
+        para_text, _ = paragraphs[pos]
+
+        # 提取段落关键信息
+        # 1. 移除 Markdown 标记
+        clean_text = re.sub(r"^#+\s*", "", para_text)
+        clean_text = re.sub(r"\*\*(.+?)\*\*", r"\1", clean_text)
+        clean_text = re.sub(r"[*_`>-]", "", clean_text)
+
+        # 2. 截取前 200 字作为上下文
+        context = clean_text[:200]
+
+        # 3. 判断情绪基调
+        emotion_keywords = {
+            "温暖": ["温暖", "感动", "幸福", "温馨", "爱", "拥抱", "笑容"],
+            "紧张": ["焦虑", "紧张", "压力", "担心", "害怕", "恐惧", "不安"],
+            "兴奋": ["兴奋", "激动", "开心", "欢呼", "成功", "胜利", "庆祝"],
+            "沉重": ["沉重", "悲伤", "难过", "失落", "痛苦", "遗憾", "叹息"],
+            "思考": ["思考", "反思", "疑问", "困惑", "选择", "决定", "判断"],
+        }
+
+        detected_emotion = "平静"
+        for emotion, keywords in emotion_keywords.items():
+            if any(kw in context for kw in keywords):
+                detected_emotion = emotion
+                break
+
+        # 4. 生成中文配图提示词
+        prompt = f"根据以下内容生成配图，情绪基调：{detected_emotion}。内容摘要：{context}"
+        prompts.append(prompt)
+
+    return prompts
 
 
 # ============================================================

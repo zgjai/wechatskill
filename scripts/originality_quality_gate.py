@@ -4,9 +4,10 @@
 from __future__ import annotations
 
 import argparse
+import json
 import math
 import re
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from difflib import SequenceMatcher
 from pathlib import Path
 
@@ -495,6 +496,7 @@ def main() -> None:
     parser.add_argument("--max-ai-tone", type=float, default=30.0, help="Maximum AI-tone score")
     parser.add_argument("--min-humanity", type=float, default=60.0, help="Minimum humanity score")
     parser.add_argument("--strict-source-trace", action="store_true", help="Set originality=0 if source-trace phrase appears")
+    parser.add_argument("--json", action="store_true", help="Output results as JSON")
     args = parser.parse_args()
 
     article = read_text(args.article)
@@ -508,32 +510,36 @@ def main() -> None:
         strict_trace=args.strict_source_trace,
     )
 
-    print("=== Originality Quality Gate ===")
-    print(f"originality_score: {metrics.originality_score}")
-    print(f"ai_tone_score: {metrics.ai_tone_score}")
-    print(f"humanity_score: {metrics.humanity_score}")
-    print(f"ngram_overlap: {metrics.ngram_overlap}")
-    print(f"sentence_reuse_ratio: {metrics.sentence_reuse_ratio}")
-    print(f"structure_similarity: {metrics.structure_similarity}")
-    print(f"novelty_ratio: {metrics.novelty_ratio}")
-    print(f"source_trace_hits: {metrics.source_trace_hits}")
-    print(f"ai_filler_hits: {metrics.ai_filler_hits}")
-    print(f"scene_density: {metrics.scene_density}")
-    print(f"colloquial_ratio: {metrics.colloquial_ratio}")
-    print(f"sentence_variation: {metrics.sentence_variation}")
-    print(f"stance_hits: {metrics.stance_hits}")
-    print(f"emotion_density: {metrics.emotion_density}")
-    print(f"template_sentence_ratio: {metrics.template_sentence_ratio}")
-    print(f"lexical_diversity: {metrics.lexical_diversity}")
-    print(f"sentence_cv: {metrics.sentence_cv}")
-    print(f"paragraph_cv: {metrics.paragraph_cv}")
-    print(f"short_paragraph_ratio: {metrics.short_paragraph_ratio}")
-    print(f"dash_density: {metrics.dash_density}")
-    print(f"academic_density: {metrics.academic_density}")
-    print(f"narrative_density: {metrics.narrative_density}")
-    print(f"domain_label: {metrics.domain_label}")
-    print(f"ai_risk_level: {metrics.ai_risk_level}")
-    print(f"passed: {metrics.passed}")
+    if args.json:
+        output = asdict(metrics)
+        print(json.dumps(output, ensure_ascii=False, indent=2))
+    else:
+        print("=== Originality Quality Gate ===")
+        print(f"originality_score: {metrics.originality_score}")
+        print(f"ai_tone_score: {metrics.ai_tone_score}")
+        print(f"humanity_score: {metrics.humanity_score}")
+        print(f"ngram_overlap: {metrics.ngram_overlap}")
+        print(f"sentence_reuse_ratio: {metrics.sentence_reuse_ratio}")
+        print(f"structure_similarity: {metrics.structure_similarity}")
+        print(f"novelty_ratio: {metrics.novelty_ratio}")
+        print(f"source_trace_hits: {metrics.source_trace_hits}")
+        print(f"ai_filler_hits: {metrics.ai_filler_hits}")
+        print(f"scene_density: {metrics.scene_density}")
+        print(f"colloquial_ratio: {metrics.colloquial_ratio}")
+        print(f"sentence_variation: {metrics.sentence_variation}")
+        print(f"stance_hits: {metrics.stance_hits}")
+        print(f"emotion_density: {metrics.emotion_density}")
+        print(f"template_sentence_ratio: {metrics.template_sentence_ratio}")
+        print(f"lexical_diversity: {metrics.lexical_diversity}")
+        print(f"sentence_cv: {metrics.sentence_cv}")
+        print(f"paragraph_cv: {metrics.paragraph_cv}")
+        print(f"short_paragraph_ratio: {metrics.short_paragraph_ratio}")
+        print(f"dash_density: {metrics.dash_density}")
+        print(f"academic_density: {metrics.academic_density}")
+        print(f"narrative_density: {metrics.narrative_density}")
+        print(f"domain_label: {metrics.domain_label}")
+        print(f"ai_risk_level: {metrics.ai_risk_level}")
+        print(f"passed: {metrics.passed}")
 
 
 if __name__ == "__main__":

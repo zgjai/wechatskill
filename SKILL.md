@@ -196,6 +196,11 @@ disable-model-invocation: false
 wechat-writer/
 ├── SKILL.md                 # 本文件：主入口和总控流程
 ├── README.md                # 项目简介
+├── WORKFLOW.md              # 核心工作流与脉络图
+├── requirements.txt         # Python依赖清单
+├── pyproject.toml           # 项目配置与pytest设置
+├── .env.example             # 环境变量模板
+├── .gitignore               # Git忽略文件配置
 ├── core/                    # 核心人格文件
 │   ├── soul.md              # 灵魂DNA：不可变的底线信念（永远不改）
 │   ├── personality.md       # 性格系统：可进化的人格画像（随素材变化）
@@ -206,8 +211,21 @@ wechat-writer/
 │   ├── formatting.md        # 微信排版规范：段落、标题、强调、图片
 │   ├── risk-check.md        # 风险检测：基于微信官方规范的合规检查
 │   └── image-styles.md      # 配图风格库：按文章类型的默认/可选风格和锚词
-├── prompts/                 # 提示词文件
-│   ├── prompt.md            # 提示词：可复制到其他 AI 工具使用
+├── prompts/                 # 提示词文件（已模块化拆分）
+│   ├── base.md              # 基础提示词（所有类型共享）
+│   ├── type-ganghuo.md      # 干货型文章提示词
+│   ├── type-guandian.md     # 观点型文章提示词
+│   ├── type-gushi.md        # 故事型文章提示词
+│   ├── type-qingdan.md      # 清单型文章提示词
+│   ├── type-redian.md       # 热点型文章提示词
+│   ├── aux-title.md         # 辅助提示词：标题优化
+│   ├── aux-topic.md         # 辅助提示词：选题管理
+│   ├── aux-style-learning.md # 辅助提示词：风格学习
+│   ├── aux-self-check.md    # 辅助提示词：自我优化
+│   ├── aux-image.md         # 辅助提示词：配图生成
+│   ├── aux-misc.md          # 辅助提示词：其他功能
+│   ├── index.md             # 提示词加载说明与索引
+│   ├── prompt.md            # 完整提示词（可复制到其他AI工具）
 │   └── advanced-reference.md # 低频参考：去AI味完整版与使用指南
 ├── docs/                    # 文档
 │   ├── README.dev.md        # 开发者文档
@@ -219,9 +237,22 @@ wechat-writer/
 │   ├── style_recommender.py # 风格清单与推荐
 │   ├── article_output_formatter.py # 成果输出格式转换（md/json/both/wechat）
 │   ├── path_manifest.py     # 目录扫描并生成文件ID映射（中文路径友好）
-│   ├── sync-to-local.sh     # 增量同步工具：只同步修改文件，保护用户数据
 │   ├── generate_images.py   # 配图生成：云雾API调用、并发、错误处理
-│   └── publish_wechat.py    # 微信上传：MD→HTML + 图片上传 + 草稿箱推送
+│   ├── publish_wechat.py    # 微信上传：主入口脚本（已拆分为模块化包）
+│   ├── utils.py             # 共享工具函数（229行）
+│   ├── export_golden_sentences_csv.py # 金句库CSV导出
+│   ├── export_materials_csv.py # 素材库CSV导出
+│   ├── export_titles_csv.py # 标题库CSV导出
+│   ├── sync-to-local.sh     # 增量同步工具：只同步修改文件，保护用户数据
+│   └── wechat/              # 微信上传模块化包（publish_wechat.py拆分后）
+│       ├── __init__.py      # 包初始化
+│       ├── config.py        # 配置加载与校验
+│       ├── auth.py          # access_token获取与缓存
+│       ├── compress.py      # 封面图压缩
+│       ├── uploader.py      # 素材上传（封面图+正文图）
+│       ├── converter.py     # Markdown→HTML转换
+│       ├── publisher.py     # 草稿箱推送
+│       └── cli.py           # 命令行入口
 ├── config/                  # 配置文件
 │   ├── image-gen.local.yaml # 配图生成API配置（本地优先，已gitignore）
 │   ├── wechat.local.yaml    # 微信公众号API配置（本地优先，已gitignore）
@@ -253,6 +284,23 @@ wechat-writer/
 ├── styles/                  # 已学习的风格文件
 │   ├── README.md            # 风格文件字段说明
 │   └── (通过学习范文自动生成)
+├── tests/                   # 单元测试（169个测试全通过）
+│   ├── __init__.py
+│   ├── test_article_output_formatter.py
+│   ├── test_generate_images.py
+│   ├── test_originality_quality_gate.py
+│   ├── test_path_manifest.py
+│   ├── test_style_recommender.py
+│   ├── test_utils.py
+│   └── wechat/              # 微信模块测试
+│       ├── __init__.py
+│       ├── test_auth.py
+│       ├── test_cli.py
+│       ├── test_compress.py
+│       ├── test_config.py
+│       ├── test_converter.py
+│       ├── test_publisher.py
+│       └── test_uploader.py
 └── outputs/                 # 文章输出目录（按风格分文件夹）
     ├── {风格名}/            # 如：犀利派/、默认风格/
     │   └── {日期}-{类型}-{主题}/

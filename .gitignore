@@ -5,3 +5,7 @@ output_draft.md
 config/.wechat_token_cache.json
 config/*.local.yaml
 scripts/__pycache__/
+tests/__pycache__/
+*.pyc
+__pycache__/
+.env

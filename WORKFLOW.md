@@ -43,7 +43,11 @@
 | | `rules/risk-check.md` | 风险检测（基于微信官方15章合规规范） |
 | | `rules/topic-guide.md` | 选题方法论、赛马机制、对标体系 |
 | | `rules/image-styles.md` | 16种配图风格 × 5种文章类型映射 |
-| **提示词** | `prompts/prompt.md` | 五类文章生文提示词 + 辅助提示词 |
+| **提示词** | `prompts/base.md` | 基础提示词（所有类型共享） |
+| | `prompts/type-*.md` | 五类文章提示词（已按类型拆分） |
+| | `prompts/aux-*.md` | 辅助提示词（标题/选题/风格学习/自检/配图/其他） |
+| | `prompts/index.md` | 提示词加载说明与索引 |
+| | `prompts/prompt.md` | 完整提示词（可复制到其他AI工具） |
 | | `prompts/advanced-reference.md` | 去AI味完整版与使用指南（低频参考） |
 | **文章模板** | `templates/*.md` | 干货型/观点型/故事型/清单型/热点型 |
 | **记忆库** | `memory/materials.md` | 素材库（六大分类，M-XXX主键体系） |
@@ -59,10 +63,13 @@
 | **范文学习** | `learning/README.md` | 8维度拆解框架 + 评分矩阵 |
 | **自动化脚本** | `scripts/originality_quality_gate.py` | 原创度/AI味/人味评分闸门 |
 | | `scripts/generate_images.py` | 配图生成（云雾API） |
-| | `scripts/publish_wechat.py` | 微信上传（MD→HTML + 图片上传 + 草稿箱推送） |
+| | `scripts/publish_wechat.py` | 微信上传主入口（已拆分为模块化包） |
+| | `scripts/wechat/` | 微信上传模块化包（8个模块） |
+| | `scripts/utils.py` | 共享工具函数（229行） |
 | | `scripts/article_output_formatter.py` | 输出格式转换（md/json/both/wechat） |
 | | `scripts/style_recommender.py` | 风格推荐（调试用） |
 | | `scripts/path_manifest.py` | 目录扫描（中文路径友好） |
+| | `scripts/export_*_csv.py` | 记忆库CSV导出工具 |
 
 ---
 
@@ -80,6 +87,7 @@
   ▼
 第二步：加载写作规范
   │  style-guide + formatting + 对应模板
+  │  + 提示词加载（先加载 prompts/base.md，再按文章类型加载 prompts/type-*.md）
   │  + 记忆库（金句/标题/选题/素材/对标/排期）
   │  + 素材自学习（从 materials 提炼金句和标题候选）
   ▼
@@ -261,7 +269,65 @@
 
 ---
 
-## 八、规则优先级（从高到低）
+## 八、模块化架构
+
+### 8.1 提示词模块化（prompts/）
+
+提示词文件已按功能拆分为多个独立模块，便于维护和按需加载：
+
+```
+加载策略（按文章类型）：
+1. 先加载 prompts/base.md（基础规则，所有类型共享）
+2. 再按文章类型加载对应的 prompts/type-{类型}.md
+   - 干货型 → type-ganghuo.md
+   - 观点型 → type-guandian.md
+   - 故事型 → type-gushi.md
+   - 清单型 → type-qingdan.md
+   - 热点型 → type-redian.md
+3. 按需加载辅助提示词 prompts/aux-*.md
+   - 标题优化 → aux-title.md
+   - 选题管理 → aux-topic.md
+   - 风格学习 → aux-style-learning.md
+   - 自我优化 → aux-self-check.md
+   - 配图生成 → aux-image.md
+   - 其他功能 → aux-misc.md
+```
+
+完整提示词说明参见：`prompts/index.md`
+
+### 8.2 微信上传模块化（scripts/wechat/）
+
+`publish_wechat.py` 已拆分为 8 个独立模块，职责清晰：
+
+```
+scripts/wechat/
+├── __init__.py      # 包初始化，导出主要接口
+├── config.py        # 配置加载与校验（支持 .local.yaml 优先级）
+├── auth.py          # access_token 获取与缓存（2小时有效期）
+├── compress.py      # 封面图压缩（Pillow：裁剪至 900×500，≤64KB）
+├── uploader.py      # 素材上传（封面图 thumb + 正文图 uploadimg）
+├── converter.py     # Markdown → HTML 转换（mistune + premailer）
+├── publisher.py     # 草稿箱推送（/cgi-bin/draft/add）
+└── cli.py           # 命令行入口（--validate / --preview / 正常上传）
+```
+
+调用方式：
+- 主入口：`python scripts/publish_wechat.py [article_path]`
+- 配置验证：`python scripts/publish_wechat.py --validate`
+- 本地预览：`python scripts/publish_wechat.py --preview [article_path]`
+
+### 8.3 共享工具函数（scripts/utils.py）
+
+229行工具函数库，提供跨脚本共享功能：
+- YAML 配置加载（支持 .local.yaml 优先级）
+- 文件路径处理（中文路径友好）
+- 文本处理工具
+- 日期时间工具
+- 等
+
+---
+
+## 九、规则优先级（从高到低）
 
 ```
 1. core/soul.md 红线        → 绝对优先，任何风格都不能突破底线
@@ -277,7 +343,7 @@
 
 ---
 
-## 九、文件职责边界（防止修改漂移）
+## 十、文件职责边界（防止修改漂移）
 
 | 内容 | 归属文件 | 不可重复出现在 |
 |------|---------|--------------|
